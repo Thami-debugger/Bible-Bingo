@@ -22,6 +22,8 @@ const io = new Server(httpServer, {
 });
 
 const PORT = process.env.PORT || 3001;
+const HOST_RECONNECT_GRACE_MS = 30000;
+const hostRemovalTimers = new Map();
 
 // ── Utilities ────────────────────────────────────────────────────────────────
 
@@ -167,6 +169,13 @@ io.on('connection', (socket) => {
   socket.on('reconnect-host', ({ roomCode }) => {
     const room = getRoom(roomCode);
     if (!room) return socket.emit('room-error', { message: 'Room no longer exists. Please create a new room.' });
+
+    const pendingRemoval = hostRemovalTimers.get(roomCode);
+    if (pendingRemoval) {
+      clearTimeout(pendingRemoval);
+      hostRemovalTimers.delete(roomCode);
+    }
+
     // Update the stored host socket ID so commands work again
     room.host.socketId = socket.id;
     socket.join(roomCode);
@@ -398,9 +407,30 @@ io.on('connection', (socket) => {
     if (!room) return;
 
     if (room.host.socketId === socket.id) {
-      const result = removeSocket(socket.id);
-      if (!result) return;
-      io.to(result.code).emit('room-closed', { message: 'The host has left. The game has ended.' });
+      const existingTimer = hostRemovalTimers.get(room.code);
+      if (existingTimer) clearTimeout(existingTimer);
+
+      const hostSocketIdAtDisconnect = socket.id;
+      const timer = setTimeout(() => {
+        const latestRoom = getRoom(room.code);
+        if (!latestRoom) {
+          hostRemovalTimers.delete(room.code);
+          return;
+        }
+
+        // Host has reconnected on a different socket; keep room alive.
+        if (latestRoom.host.socketId !== hostSocketIdAtDisconnect) {
+          hostRemovalTimers.delete(room.code);
+          return;
+        }
+
+        const result = removeSocket(hostSocketIdAtDisconnect);
+        hostRemovalTimers.delete(room.code);
+        if (!result) return;
+        io.to(result.code).emit('room-closed', { message: 'The host has left. The game has ended.' });
+      }, HOST_RECONNECT_GRACE_MS);
+
+      hostRemovalTimers.set(room.code, timer);
       return;
     }
 
