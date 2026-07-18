@@ -21,6 +21,8 @@ const io = new Server(httpServer, {
   cors: { origin: '*', methods: ['GET', 'POST'] }
 });
 
+const PORT = process.env.PORT || 3001;
+
 // ── Utilities ────────────────────────────────────────────────────────────────
 
 function getLocalIP() {
@@ -40,6 +42,41 @@ function shuffle(arr) {
     [a[i], a[j]] = [a[j], a[i]];
   }
   return a;
+}
+
+function getJoinBaseUrl(socket) {
+  if (process.env.PUBLIC_BASE_URL) {
+    return process.env.PUBLIC_BASE_URL.replace(/\/$/, '');
+  }
+
+  const headers = socket.handshake?.headers || {};
+
+  if (headers.origin) {
+    try {
+      const originUrl = new URL(String(headers.origin));
+      if (['localhost', '127.0.0.1', '::1'].includes(originUrl.hostname)) {
+        originUrl.hostname = getLocalIP();
+      }
+      return originUrl.origin.replace(/\/$/, '');
+    } catch {
+      return String(headers.origin).replace(/\/$/, '');
+    }
+  }
+
+  const forwardedProto = headers['x-forwarded-proto'] ? String(headers['x-forwarded-proto']).split(',')[0].trim() : null;
+  const forwardedHost = headers['x-forwarded-host'] ? String(headers['x-forwarded-host']).split(',')[0].trim() : null;
+  const host = forwardedHost || headers.host;
+
+  if (host) {
+    const proto = forwardedProto || 'http';
+    const parts = String(host).split(':');
+    const hostname = parts[0];
+    const port = parts[1] ? `:${parts[1]}` : '';
+    const normalizedHost = ['localhost', '127.0.0.1', '::1'].includes(hostname) ? `${getLocalIP()}${port}` : String(host);
+    return `${proto}://${normalizedHost}`.replace(/\/$/, '');
+  }
+
+  return `http://${getLocalIP()}:${PORT}`;
 }
 
 /**
@@ -109,8 +146,8 @@ io.on('connection', (socket) => {
     const room = createRoom(socket.id, hostName.trim());
     socket.join(room.code);
 
-    const localIP = getLocalIP();
-    const joinUrl = `http://${localIP}:5173/join/${room.code}`;
+    const joinBaseUrl = getJoinBaseUrl(socket);
+    const joinUrl = `${joinBaseUrl}/join/${room.code}`;
     const qrDataUrl = await QRCode.toDataURL(joinUrl, { width: 300, margin: 2 });
 
     socket.emit('room-created', { roomCode: room.code, qrDataUrl, joinUrl });
@@ -361,7 +398,6 @@ if (existsSync(clientDistPath)) {
   });
 }
 
-const PORT = process.env.PORT || 3001;
 httpServer.listen(PORT, () => {
   console.log(`\nBible Bingo server running on http://localhost:${PORT}`);
   console.log(`Local network: http://${getLocalIP()}:${PORT}`);
