@@ -7,3 +7,6 @@ services:
     buildCommand: npm install && npm run build
     startCommand: npm start
     healthCheckPath: /health
+    envVars:
+      - key: PUBLIC_BASE_URL
+        value: https://bible-bingo.onrender.com

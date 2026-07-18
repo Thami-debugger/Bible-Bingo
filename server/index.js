@@ -108,6 +108,44 @@ function checkBingo(markedSet) {
   return LINES.some(line => line.every(idx => markedSet.has(idx)));
 }
 
+function hasFullCard(markedSet) {
+  return markedSet.size === 25;
+}
+
+function endGame(roomCode, room, winnerName, card, marked) {
+  room.status = 'finished';
+  room.winner = winnerName;
+  io.to(roomCode).emit('game-over', {
+    winner: winnerName,
+    card,
+    marked,
+  });
+}
+
+function autoMarkCalledVerse(roomCode, room, verse) {
+  if (!room || room.status !== 'playing') return;
+
+  for (const player of room.players) {
+    if (!player.connected || !player.socketId) continue;
+
+    const cardIndex = player.card.findIndex(cell => cell.id === verse.id);
+    if (cardIndex === -1 || player.marked.has(cardIndex)) continue;
+
+    player.marked.add(cardIndex);
+    io.to(player.socketId).emit('square-marked', {
+      cardIndex,
+      marked: [...player.marked],
+      auto: true,
+    });
+
+    if (hasFullCard(player.marked)) {
+      endGame(roomCode, room, player.name, player.card, [...player.marked]);
+      console.log(`FULL CARD! Winner: ${player.name} in room ${roomCode}`);
+      return;
+    }
+  }
+}
+
 function serializeVerse(verse) {
   if (!verse) return null;
   return {
@@ -252,6 +290,7 @@ io.on('connection', (socket) => {
       calledCount: room.calledVerses.length,
       totalCount: ALL_VERSES.length,
     });
+    autoMarkCalledVerse(roomCode, room, verse);
     console.log(`Called: ${verse.reference} in room ${roomCode}`);
   });
 
@@ -277,6 +316,7 @@ io.on('connection', (socket) => {
       calledCount: room.calledVerses.length,
       totalCount: room.versePool.length,
     });
+    autoMarkCalledVerse(roomCode, room, verse);
     console.log(`Called: ${verse.reference} in room ${roomCode}`);
   });
 
@@ -314,7 +354,12 @@ io.on('connection', (socket) => {
     if (!cell || cell.id !== verseId) return socket.emit('mark-error', { message: 'Invalid square.' });
 
     player.marked.add(cardIndex);
-    socket.emit('square-marked', { cardIndex, marked: [...player.marked] });
+    socket.emit('square-marked', { cardIndex, marked: [...player.marked], auto: false });
+
+    if (hasFullCard(player.marked)) {
+      endGame(roomCode, room, player.name, player.card, [...player.marked]);
+      console.log(`FULL CARD! Winner: ${player.name} in room ${roomCode}`);
+    }
   });
 
   // ── Player claims BINGO ──────────────────────────────────────────────────
@@ -325,13 +370,7 @@ io.on('connection', (socket) => {
     if (!player) return;
 
     if (checkBingo(player.marked)) {
-      room.status = 'finished';
-      room.winner = player.name;
-      io.to(roomCode).emit('game-over', {
-        winner: player.name,
-        card: player.card,
-        marked: [...player.marked],
-      });
+      endGame(roomCode, room, player.name, player.card, [...player.marked]);
       console.log(`BINGO! Winner: ${player.name} in room ${roomCode}`);
     } else {
       socket.emit('bingo-invalid', { message: 'Not a valid BINGO yet — keep playing!' });

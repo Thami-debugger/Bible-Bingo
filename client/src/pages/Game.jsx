@@ -155,14 +155,14 @@ export default function Game() {
       setRevealedText(text);
     });
 
-    socket.on('square-marked', ({ cardIndex, marked: newMarked }) => {
+    socket.on('square-marked', ({ cardIndex, marked: newMarked, auto }) => {
       setMarked(newMarked);
       if (hasBingo(newMarked)) setBingoAvailable(true);
       // Show the verse text as a learning flash
       const cell = card[cardIndex];
       if (cell) setLastMarkedVerse({ reference: cell.reference, text: currentVerse?.text || '' });
       setTimeout(() => setLastMarkedVerse(null), 4000);
-      showInfo('✓ Square marked!');
+      showInfo(auto ? '✓ Verse on your card auto-marked!' : '✓ Square marked!');
     });
 
     socket.on('mark-error', ({ message }) => showError(message));

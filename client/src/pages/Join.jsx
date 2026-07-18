@@ -11,10 +11,19 @@ export default function Join() {
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState('');
 
+  function generatePlayerToken() {
+    if (typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function') {
+      return crypto.randomUUID();
+    }
+
+    // Fallback for contexts where randomUUID is unavailable (e.g. some LAN HTTP sessions).
+    return `p_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 10)}`;
+  }
+
   function getPlayerToken() {
     const existing = sessionStorage.getItem('playerToken');
     if (existing) return existing;
-    const nextToken = crypto.randomUUID();
+    const nextToken = generatePlayerToken();
     sessionStorage.setItem('playerToken', nextToken);
     return nextToken;
   }
